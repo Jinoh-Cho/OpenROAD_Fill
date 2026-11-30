@@ -171,7 +171,7 @@ discrete_density_check
 | ----- | ----- |
 | `-window_size` | Required. Side length of the square density window, in microns. |
 | `-resolution` | Required. Number of tiles along each window side. |
-| `-layers` | Optional. List of routing layer names. Defaults to all routing layers; duplicate names are checked once. |
+| `-layers` | Optional. Routing layer names; defaults to all routing layers. |
 | `-min_density` | Optional. Minimum window density from `0` to `1`; default `0.20`. |
 | `-max_density` | Optional. Maximum window density from `0` to `1`, at least the minimum; default `0.70`. |
 | `-num_threads` | Optional. Number of threads for density calculation; default `1`. |
@@ -245,7 +245,7 @@ The configuration format originated in KLayout; `stagger` and `stagger_offset`
 are OpenROAD extensions. Legacy fields such as `space_to_outline` are accepted
 by the parser but ignored.
 
-### Staggered non-OPC fill
+## Staggered non-OPC fill
 
 The optional `stagger` setting is the string `"ON"` or `"OFF"`, with `"OFF"`
 as the default. Specify `stagger_offset` as two finite, nonnegative distances
@@ -290,17 +290,11 @@ Shift odd columns vertically by `y_offset`; even columns remain unshifted.
 
 ## Experimental results
 
-The following nine runs compare `density_fill` and the two `lp_fill` objectives
-on the TPU, AES, and JPEG ASAP7 designs. Each run starts from the same unfilled
-DEF for that design and uses the same [M2 fill rules](test/asap7_fill.json).
-LP runs use PDLP with 16 solver threads and 16 fill-processing threads.
-`density_fill` has no solver or thread-count options. The method links below
+The following nine configurations compare `density_fill` and the two `lp_fill`
+objectives on the TPU, AES, and JPEG ASAP7 designs. Each run starts from the
+same unfilled DEF for that design and uses the same [M2 fill rules](test/asap7_fill.json).
+LP runs use PDLP with 16 solver threads and 16 fill-processing threads. The method links below
 point to the corresponding Tcl scripts.
-
-Post-fill density is evaluated at discrete window positions with resolution 4
-and density limits of 20–70%. TPU and JPEG use 50 µm windows (16 positions each);
-AES uses 25 µm windows (16 positions). These window settings apply only to
-post-fill evaluation for `density_fill`.
 
 **Pre-fill density**
 
@@ -326,10 +320,7 @@ All three methods use the same initial layout for each design.
 | JPEG | [Min-Fill](test/jpeg_encoder_asap7_lp_fill_min_fill.tcl) | 19.9995 | 22.0186 | 20.9941 | 2.0191 | 2 |
 | JPEG | [Min-Var](test/jpeg_encoder_asap7_lp_fill_min_var.tcl) | 38.3666 | 38.6811 | 38.4763 | 0.3146 | 0 |
 
-Range is `maximum - minimum`, in percentage points. No run exceeds the 70%
-upper limit. Min-Fill leaves a small density shortfall in some windows.
-Min-Var maximizes the minimum window density; it does not directly minimize
-range or statistical variance.
+Range is `maximum - minimum`, in percentage points. 
 
 **Design statistics, fill insertion, and runtime**
 
@@ -339,20 +330,23 @@ range or statistical variance.
 | AES | 28,049 | 56.872 × 56.980 | 46.872 × 46.980 | 2,202.0466 |
 | JPEG | 105,691 | 103.420 × 103.420 | 93.420 × 93.420 | 8,727.2964 |
 
-| Design | Method | Fill count | Fill area (µm²) | LP solve (s) | Runtime (s) |
+| Design | Method | Fill count | Fill area (µm²) | Mean LP solve (s) | Mean runtime (s) |
 | ----- | ----- | -----: | -----: | -----: | -----: |
-| TPU | Density Fill | 455,444 | 1,760.7776 | — | 17.114 |
-| TPU | Min-Fill | 37,830 | 152.3520 | 0.069 | 4.625 |
-| TPU | Min-Var | 434,957 | 1,676.7152 | 0.103 | 3.914 |
-| AES | Density Fill | 127,923 | 607.7712 | — | 3.120 |
-| AES | Min-Fill | 11,594 | 51.9008 | 0.117 | 1.309 |
-| AES | Min-Var | 110,045 | 495.8000 | 0.173 | 1.348 |
-| JPEG | Density Fill | 504,345 | 1,965.2400 | — | 14.487 |
-| JPEG | Min-Fill | 34,314 | 147.7152 | 0.085 | 4.506 |
-| JPEG | Min-Var | 439,897 | 1,706.1232 | 0.184 | 4.789 |
+| TPU | Density Fill | 455,444 | 1,760.7776 | — | 15.388 |
+| TPU | Min-Fill | 37,830 | 152.3520 | 0.079 | 4.404 |
+| TPU | Min-Var | 434,957 | 1,676.7152 | 0.121 | 4.324 |
+| AES | Density Fill | 127,923 | 607.7712 | — | 3.862 |
+| AES | Min-Fill | 11,594 | 51.9008 | 0.086 | 1.274 |
+| AES | Min-Var | 110,045 | 495.8000 | 0.086 | 1.287 |
+| JPEG | Density Fill | 504,345 | 1,965.2400 | — | 14.889 |
+| JPEG | Min-Fill | 34,314 | 147.7152 | 0.114 | 4.358 |
+| JPEG | Min-Var | 439,897 | 1,706.1232 | 0.211 | 4.014 |
 
 Runtime measures the fill command only, excluding LEF/DEF loading, result
-DEF writing, and subsequent density checks. Each timing is a single measurement.
+DEF writing, and subsequent density checks. Each configuration is executed
+three times in fresh OpenROAD processes, with all trials run sequentially.
+The LP solve and runtime columns report the arithmetic means of those three
+measurements.
 
 In these runs, Min-Fill inserts the least fill area. Min-Var uses 4.77–18.42%
 less fill area than Density Fill while producing a slightly smaller density
