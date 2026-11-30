@@ -25,6 +25,52 @@ PASSFAIL_TESTS = [
 ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
 
 filegroup(
+    name = "asap7_density_fill_examples",
+    srcs = [
+        "aes_cipher_top_asap7_density_fill.tcl",
+        "helpers.tcl",
+        "jpeg_encoder_asap7_density_fill.tcl",
+        "tpu_asap7_density_fill.tcl",
+        ":asap7_designs",
+        ":asap7_resources",
+    ],
+)
+
+filegroup(
+    name = "asap7_lp_fill_examples",
+    srcs = [
+        "aes_cipher_top_asap7_lp_fill_min_fill.tcl",
+        "aes_cipher_top_asap7_lp_fill_min_var.tcl",
+        "helpers.tcl",
+        "jpeg_encoder_asap7_lp_fill_min_fill.tcl",
+        "jpeg_encoder_asap7_lp_fill_min_var.tcl",
+        "tpu_asap7_lp_fill_min_fill.tcl",
+        "tpu_asap7_lp_fill_min_var.tcl",
+        ":asap7_designs",
+        ":asap7_resources",
+    ],
+)
+
+filegroup(
+    name = "asap7_designs",
+    srcs = [
+        "aes_cipher_top_asap7_prefill.def",
+        "jpeg_encoder_asap7_prefill.def",
+        "tpu_asap7_prefill.def",
+    ],
+)
+
+filegroup(
+    name = "asap7_resources",
+    srcs = [
+        "asap7/asap7_tech_1x_201209.lef",
+        "asap7/asap7sc7p5t_28_R_1x_220121a.lef",
+        "asap7/fill.json",
+        "asap7/read_lefs.tcl",
+    ],
+)
+
+filegroup(
     name = "regression_resources",
     # Dependencies could be specified more narrowly per test case,
     # but at least it is not a glob of everything and there are
