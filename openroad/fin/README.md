@@ -1,10 +1,12 @@
 # Metal fill
 
 This module inserts floating metal fill shapes to meet metal density
-design rules while obeying DRC constraints. It is driven by a `json`
-configuration file.
+design rules while obeying DRC constraints. It is driven by a
+[JSON configuration file](#example-json).
 
 ```{note}
+The command syntax descriptions below use the following conventions:
+
 - Parameters in square brackets `[-param param]` are optional.
 - Parameters without square brackets `-param2 param2` are required.
 ```
@@ -36,7 +38,9 @@ density constraints and metal fill DRC rules.
 It uses linear programming (LP) to determine target window densities
 under user-specified density constraints, with two supported optimization
 objectives: minimizing density variation (Min-Var) and minimizing the
-total amount of inserted fill (Min-Fill) [1, 2].
+total amount of inserted fill (Min-Fill)
+[\[1\]](https://vlsicad.ucsd.edu/Publications/Journals/j40.pdf),
+[\[2\]](https://www.cs.virginia.edu/~robins/papers/dac2000_camera.pdf).
 
 Based on the LP solution, fill rectangles are placed to achieve the
 target window densities using the same JSON rule format as `density_fill`.
@@ -292,7 +296,7 @@ Shift odd columns vertically by `y_offset`; even columns remain unshifted.
 
 The following nine configurations compare `density_fill` and the two `lp_fill`
 objectives on the TPU, AES, and JPEG ASAP7 designs. Each run starts from the
-same unfilled DEF for that design and uses the same [M2 fill rules](test/asap7_fill.json).
+same unfilled DEF for that design and uses the same [json file](test/asap7_fill.json).
 LP runs use PDLP with 16 solver threads and 16 fill-processing threads. The method links below
 point to the corresponding Tcl scripts.
 
