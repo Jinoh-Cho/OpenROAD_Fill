@@ -19,7 +19,6 @@ PASSFAIL_TESTS = [
     "continuous_density_check",
     "discrete_density_check",
     "density_fill_obstruction",
-    "lp_fill",
 ]
 
 GCD_LP_TESTS = [
@@ -27,7 +26,12 @@ GCD_LP_TESTS = [
     "gcd_lp_min_var",
 ]
 
-ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS + GCD_LP_TESTS
+GCD_DENSITY_TESTS = [
+    "gcd_continuous_density_check",
+    "gcd_discrete_density_check",
+]
+
+ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS + GCD_LP_TESTS + GCD_DENSITY_TESTS
 
 filegroup(
     name = "asap7_density_fill_examples",
@@ -68,10 +72,13 @@ filegroup(
 filegroup(
     name = "asap7_resources",
     srcs = [
+        "asap7/asap7.vars",
         "asap7/asap7_tech_1x_201209.lef",
+        "asap7/asap7sc7p5t_28_L_1x_220121a.lef",
         "asap7/asap7sc7p5t_28_R_1x_220121a.lef",
-        "asap7/fill.json",
-        "asap7/read_lefs.tcl",
+        "asap7/asap7sc7p5t_28_SL_1x_220121a.lef",
+        "asap7_fill.json",
+        "asap7_read_lefs.tcl",
     ],
 )
 
@@ -106,7 +113,9 @@ filegroup(
 [
     filegroup(
         name = test_name + "_resources",
-        srcs = [":regression_resources"] + glob(
+        srcs = [":regression_resources"] + (
+            ["gcd_lp_min_fill.defok"] if test_name in GCD_DENSITY_TESTS else []
+        ) + glob(
             [
                 test_name + ".*",
             ],

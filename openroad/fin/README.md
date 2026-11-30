@@ -292,7 +292,7 @@ Shift odd columns vertically by `y_offset`; even columns remain unshifted.
 
 The following nine runs compare `density_fill` and the two `lp_fill` objectives
 on the TPU, AES, and JPEG ASAP7 designs. Each run starts from the same unfilled
-DEF for that design and uses the same [M2 fill rules](test/asap7/fill.json).
+DEF for that design and uses the same [M2 fill rules](test/asap7_fill.json).
 LP runs use PDLP with 16 solver threads and 16 fill-processing threads.
 `density_fill` has no solver or thread-count options. The method links below
 point to the corresponding Tcl scripts.

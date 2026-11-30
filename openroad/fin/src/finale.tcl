@@ -5,8 +5,10 @@ proc density_fill_debug { args } {
   fin::set_density_fill_debug_cmd
 }
 
-sta::define_cmd_args "density_fill" {[-rules rules_file]\
-                                     [-area {lx ly ux uy}]}
+sta::define_cmd_args "density_fill" {
+  -rules rules_file
+  [-area {lx ly ux uy}]
+}
 
 proc density_fill { args } {
   sta::parse_key_args "density_fill" args \
