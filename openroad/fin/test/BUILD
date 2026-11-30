@@ -22,7 +22,12 @@ PASSFAIL_TESTS = [
     "lp_fill",
 ]
 
-ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS
+GCD_LP_TESTS = [
+    "gcd_lp_min_fill",
+    "gcd_lp_min_var",
+]
+
+ALL_TESTS = COMPULSORY_TESTS + PASSFAIL_TESTS + GCD_LP_TESTS
 
 filegroup(
     name = "asap7_density_fill_examples",
@@ -113,10 +118,10 @@ filegroup(
 [
     regression_test(
         name = test_name,
-        check_log = False if test_name in PASSFAIL_TESTS else True,
-        check_passfail = True if test_name in PASSFAIL_TESTS else False,
+        check_log = test_name in COMPULSORY_TESTS,
+        check_passfail = test_name not in COMPULSORY_TESTS,
         data = [":" + test_name + "_resources"],
-        tags = [] if test_name in COMPULSORY_TESTS else ["manual"],
+        tags = ["manual"] if test_name in PASSFAIL_TESTS else [],
         visibility = ["//visibility:public"],
     )
     for test_name in ALL_TESTS

@@ -245,7 +245,7 @@ The configuration format originated in KLayout; `stagger` and `stagger_offset`
 are OpenROAD extensions. Legacy fields such as `space_to_outline` are accepted
 by the parser but ignored.
 
-## Staggered non-OPC fill
+### Staggered non-OPC fill
 
 The optional `stagger` setting is the string `"ON"` or `"OFF"`, with `"OFF"`
 as the default. Specify `stagger_offset` as two finite, nonnegative distances
