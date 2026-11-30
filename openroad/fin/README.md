@@ -238,11 +238,11 @@ The configuration format originated in KLayout; `stagger` and `stagger_offset`
 are OpenROAD extensions. Legacy fields such as `space_to_outline` are accepted
 by the parser but ignored.
 
-**Staggered non-OPC fill**
+### Staggered non-OPC fill
 
 The optional `stagger` setting is the string `"ON"` or `"OFF"`, with `"OFF"`
 as the default. Specify `stagger_offset` as two finite, nonnegative distances
-**in microns**, not fractions of the fill pitch. Use only positive offsets on
+**in microns**. Use only positive offsets on
 the active axis and zero on the other: `[x, 0]` for X stagger or `[0, y]` for
 Y stagger, where `x > 0` and `y > 0`. `"ON"` requires `stagger_offset`.
 Specifying nonzero offsets on both axes is an error, including when stagger is
@@ -263,14 +263,14 @@ OFF. For example:
 For zero-based row `r` and column `c`, shape width `w`, height `h`, and fill
 spacings `sx` and `sy`, the lower-left coordinates are defined below.
 
-**X stagger** (`stagger_offset: [x_offset, 0]`)
+#### X stagger (`stagger_offset: [x_offset, 0]`)
 
 Shift odd rows horizontally by `x_offset`; even rows remain unshifted.
 
 - `x = origin_x + c * (w + sx) + (r mod 2) * x_offset`
 - `y = origin_y + r * (h + sy)`
 
-**Y stagger** (`stagger_offset: [0, y_offset]`)
+#### Y stagger (`stagger_offset: [0, y_offset]`)
 
 Shift odd columns vertically by `y_offset`; even columns remain unshifted.
 
