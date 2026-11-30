@@ -4,9 +4,8 @@ This module inserts floating metal fill shapes to meet metal density
 design rules while obeying DRC constraints. It is driven by a
 [JSON configuration file](#example-json).
 
-```{note}
 The command syntax descriptions below use the following conventions:
-
+```{note}
 - Parameters in square brackets `[-param param]` are optional.
 - Parameters without square brackets `-param2 param2` are required.
 ```
@@ -27,7 +26,7 @@ density_fill
 
 | Switch Name | Description | 
 | ----- | ----- |
-| `-rules` | Specify `json` rule file. |
+| `-rules` | Required. Specify `json` rule file. |
 | `-area` | Optional. If not specified, the core area will be used. |
 
 ### LP Fill
