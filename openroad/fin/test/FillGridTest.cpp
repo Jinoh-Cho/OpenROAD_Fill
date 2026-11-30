@@ -5,19 +5,16 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <limits>
 #include <memory>
 #include <random>
-#include <set>
 #include <stdexcept>
 #include <string>
-#include <tuple>
 #include <vector>
 
-#include "boost/json.hpp"
 #include "gtest/gtest.h"
 #include "openroad/fin/src/FillCheck.h"
+#include "openroad/fin/src/FillCommon.h"
 
 namespace fin {
 namespace {
@@ -105,23 +102,17 @@ class DiscreteDensityCheckTest : public ::testing::Test
     block_ = odb::dbBlock::create(chip, "density_test");
     odb::dbFill::create(block_, false, 0, layer_, 0, 0, 20000, 20000);
     odb::dbFill::create(block_, false, 0, layer_, 10000, 0, 30000, 20000);
-    options_.has_area = true;
-    options_.area = odb::Rect(0, 0, 100000, 100000);
+    block_->setCoreArea(odb::Rect(0, 0, 100000, 100000));
     options_.window_size = 50;
     options_.resolution = 5;
     options_.num_threads = 2;
-    options_.report
-        = (::testing::TempDir() + std::string("fin_density_check.json"));
   }
 
-  void TearDown() override { std::filesystem::remove(options_.report); }
-
-  boost::json::object readReport() const
+  std::string checkLog()
   {
-    std::ifstream input(options_.report);
-    const std::string contents((std::istreambuf_iterator<char>(input)),
-                               std::istreambuf_iterator<char>());
-    return boost::json::parse(contents).as_object();
+    ::testing::internal::CaptureStdout();
+    checkDiscreteDensity(db_.get(), &logger_, options_);
+    return ::testing::internal::GetCapturedStdout();
   }
 
   std::unique_ptr<odb::dbDatabase, decltype(&odb::dbDatabase::destroy)> db_{
@@ -133,50 +124,37 @@ class DiscreteDensityCheckTest : public ::testing::Test
   DiscreteDensityCheckOptions options_;
 };
 
-TEST_F(DiscreteDensityCheckTest, ReportsUnionDensityAndDoesNotModifyFills)
+TEST_F(DiscreteDensityCheckTest, LogsUnionDensityAndDoesNotModifyFills)
 {
   options_.layers = {"M2", "M2"};
   const auto before = block_->getFills().size();
-  checkDiscreteDensity(db_.get(), &logger_, options_);
+  const auto log = checkLog();
   EXPECT_EQ(block_->getFills().size(), before);
-  const auto report = readReport();
-  EXPECT_DOUBLE_EQ(report.at("window_size_um").as_double(), 50.0);
-  const auto& layers = report.at("layers").as_array();
-  ASSERT_EQ(layers.size(), 1);
-  const auto& layer = layers.front().as_object();
-  EXPECT_EQ(layer.at("name").as_string(), "M2");
-  EXPECT_EQ(layer.at("window_count").as_int64(), 36);
-  EXPECT_DOUBLE_EQ(layer.at("min_density").as_double(), 0.0);
-  EXPECT_DOUBLE_EQ(layer.at("max_density").as_double(), 0.24);
-  const auto& windows = layer.at("windows").as_array();
-  EXPECT_DOUBLE_EQ(windows.front().as_object().at("density").as_double(), 0.24);
-  EXPECT_TRUE(windows.back().as_object().at("below_minimum").as_bool());
-  EXPECT_FALSE(windows.front().as_object().at("above_maximum").as_bool());
+  const std::string expected = "layer=M2, min=0.0000%, max=24.0000%";
+  const auto first = log.find(expected);
+  ASSERT_NE(first, std::string::npos);
+  EXPECT_EQ(log.find(expected, first + 1), std::string::npos);
+  EXPECT_EQ(log.find("layer=M3"), std::string::npos);
+  EXPECT_NE(log.find("range=24.0000 pp"), std::string::npos);
+  EXPECT_NE(log.find("windows=36"), std::string::npos);
 }
 
-TEST_F(DiscreteDensityCheckTest, DefaultsToRoutingLayersAndHonorsCheckArea)
+TEST_F(DiscreteDensityCheckTest, DefaultsToRoutingLayersAndUsesCoreArea)
 {
-  options_.window_size = 25;
-  options_.area = odb::Rect(50000, 50000, 100000, 100000);
-  checkDiscreteDensity(db_.get(), &logger_, options_);
-  const auto report = readReport();
-  const auto& bounds = report.at("area_um").as_array();
-  EXPECT_DOUBLE_EQ(bounds.front().as_double(), 50.0);
-  const auto& layers = report.at("layers").as_array();
-  ASSERT_EQ(layers.size(), 2);
-  for (const auto& value : layers) {
-    EXPECT_DOUBLE_EQ(value.as_object().at("max_density").as_double(), 0.0);
-  }
+  const auto log = checkLog();
+  EXPECT_NE(log.find("layer=M2, min=0.0000%, max=24.0000%"), std::string::npos);
+  EXPECT_NE(log.find("layer=M3, min=0.0000%, max=0.0000%"), std::string::npos);
+  EXPECT_EQ(log.find("layer=VIA2"), std::string::npos);
+  EXPECT_NE(log.find("windows=36"), std::string::npos);
 }
 
 TEST_F(DiscreteDensityCheckTest, UsesManufacturingGridWindowAdjustment)
 {
   options_.layers = {"M3"};
   options_.resolution = 3;
-  checkDiscreteDensity(db_.get(), &logger_, options_);
-  const auto report = readReport();
-  EXPECT_DOUBLE_EQ(report.at("window_size_um").as_double(), 49.995);
-  EXPECT_DOUBLE_EQ(report.at("tile_size_um").as_double(), 16.665);
+  const auto log = checkLog();
+  EXPECT_NE(log.find("49.995 um (49995 DBU)"), std::string::npos);
+  EXPECT_NE(log.find("16.665 um (16665 DBU)"), std::string::npos);
 }
 
 TEST_F(DiscreteDensityCheckTest, RejectsInvalidLayersAndDensityBounds)
@@ -191,6 +169,34 @@ TEST_F(DiscreteDensityCheckTest, RejectsInvalidLayersAndDensityBounds)
   EXPECT_THROW(checkDiscreteDensity(db_.get(), &logger_, options_),
                std::invalid_argument);
   EXPECT_EQ(block_->getFills().size(), 2);
+}
+
+TEST_F(DiscreteDensityCheckTest, FillRulesRejectNegativeStaggerOffsets)
+{
+  const auto path = ::testing::TempDir() + "fin_stagger_rules.json";
+  const auto write_rules = [&](const char* mode, const char* offset) {
+    std::ofstream output(path);
+    output
+        << R"({"layers":{"M2":{"name":"M2","space_to_outline":0,)"
+        << R"("non-opc":{"datatype":0,"space_to_fill":0,"space_to_non_fill":0,)"
+        << R"("width":[2],"height":[2],"stagger":")" << mode
+        << R"(","stagger_offset":)" << offset << "}}}}";
+  };
+  for (const auto* mode : {"ON", "OFF"}) {
+    for (const auto* offset :
+         {"[-0.5,0]", "[0,-0.5]", "[-0.0001,0]", "[0,-0.0001]"}) {
+      SCOPED_TRACE(std::string(mode) + " " + offset);
+      write_rules(mode, offset);
+      EXPECT_THROW(loadFillRules(path.c_str(), db_->getTech(), &logger_),
+                   std::invalid_argument);
+    }
+    for (const auto* offset : {"[0.5,0]", "[0,0.5]", "[0,0]"}) {
+      SCOPED_TRACE(std::string(mode) + " " + offset);
+      write_rules(mode, offset);
+      EXPECT_NO_THROW(loadFillRules(path.c_str(), db_->getTech(), &logger_));
+    }
+  }
+  std::filesystem::remove(path);
 }
 
 double densityAtWindow(const Polygon90Set& metal, const odb::Rect& window)
@@ -216,32 +222,9 @@ void expectContinuousMatchesBruteForce(const Polygon90Set& metal,
       expected_maximum = std::max(expected_maximum, density);
     }
   }
-  std::vector<ContinuousDensityViolation> violations;
-  const auto result = analyzeContinuousDensity(
-      metal, area, window_size, 0.2, 0.7, [&](const auto& violation) {
-        violations.push_back(violation);
-      });
+  const auto result = analyzeContinuousDensity(metal, area, window_size);
   EXPECT_DOUBLE_EQ(result.min_density, expected_minimum);
   EXPECT_DOUBLE_EQ(result.max_density, expected_maximum);
-  EXPECT_TRUE(area.contains(result.min_window));
-  EXPECT_TRUE(area.contains(result.max_window));
-  EXPECT_DOUBLE_EQ(densityAtWindow(metal, result.min_window), expected_minimum);
-  EXPECT_DOUBLE_EQ(densityAtWindow(metal, result.max_window), expected_maximum);
-  EXPECT_EQ(violations.size(), result.below_minimum + result.above_maximum);
-  EXPECT_LE(violations.size(), result.evaluated_event_windows);
-  std::set<std::tuple<int, int, int, int>> seen;
-  for (const auto& violation : violations) {
-    EXPECT_TRUE(area.contains(violation.bounds));
-    EXPECT_DOUBLE_EQ(densityAtWindow(metal, violation.bounds),
-                     violation.density);
-    EXPECT_EQ(violation.below_minimum, violation.density < 0.2);
-    EXPECT_TRUE(violation.density < 0.2 || violation.density > 0.7);
-    EXPECT_TRUE(seen.emplace(violation.bounds.xMin(),
-                             violation.bounds.yMin(),
-                             violation.bounds.xMax(),
-                             violation.bounds.yMax())
-                    .second);
-  }
 }
 
 TEST(ContinuousDensityTest, MatchesBruteForceForEmptyFullAndOverlappingGeometry)
@@ -293,51 +276,20 @@ TEST(ContinuousDensityTest,
   Polygon90Set metal;
   metal.insert(Rectangle(0, 0, 2, 4));
   const odb::Rect area(0, 0, 4, 4);
-  const auto result = analyzeContinuousDensity(metal, area, 4, 0, 1);
+  const auto result = analyzeContinuousDensity(metal, area, 4);
   EXPECT_DOUBLE_EQ(result.min_density, 0.5);
   EXPECT_DOUBLE_EQ(result.max_density, 0.5);
-  EXPECT_EQ(result.evaluated_event_windows, 1);
-  EXPECT_THROW(analyzeContinuousDensity(metal, area, 0, 0, 1),
-               std::invalid_argument);
-  EXPECT_THROW(analyzeContinuousDensity(metal, area, 5, 0, 1),
-               std::invalid_argument);
-  EXPECT_THROW(analyzeContinuousDensity(metal, area, 4, 0.8, 0.2),
-               std::invalid_argument);
+  EXPECT_THROW(analyzeContinuousDensity(metal, area, 0), std::invalid_argument);
+  EXPECT_THROW(analyzeContinuousDensity(metal, area, 5), std::invalid_argument);
 }
 
-TEST_F(DiscreteDensityCheckTest,
-       ContinuousReportContainsExtremaAndViolationWindows)
+TEST_F(DiscreteDensityCheckTest, ContinuousCheckDoesNotModifyDesign)
 {
   ContinuousDensityCheckOptions options;
-  options.has_area = true;
-  options.area = options_.area;
   options.window_size = 50;
   options.layers = {"M2"};
-  options.min_density = 0.2;
-  options.max_density = 0.22;
-  options.report = options_.report;
   checkContinuousDensity(db_.get(), &logger_, options);
   EXPECT_EQ(block_->getFills().size(), 2);
-  const auto report = readReport();
-  EXPECT_EQ(report.at("algorithm").as_string(), "ALG3");
-  EXPECT_FALSE(report.at("all_continuous_positions_listed").as_bool());
-  const auto& layers = report.at("layers").as_array();
-  ASSERT_EQ(layers.size(), 1);
-  const auto& layer = layers.front().as_object();
-  EXPECT_DOUBLE_EQ(layer.at("min_density").as_double(), 0.0);
-  EXPECT_DOUBLE_EQ(layer.at("max_density").as_double(), 0.24);
-  EXPECT_GT(layer.at("below_minimum").as_int64(), 0);
-  EXPECT_GT(layer.at("above_maximum").as_int64(), 0);
-  EXPECT_EQ(layer.at("violations").as_array().size(),
-            layer.at("below_minimum").as_int64()
-                + layer.at("above_maximum").as_int64());
-  for (const auto& value : layer.at("violations").as_array()) {
-    const auto& violation = value.as_object();
-    EXPECT_EQ(violation.at("bounds_um").as_array().size(), 4);
-    const double density = violation.at("density").as_double();
-    const bool below = violation.at("type").as_string() == "below_minimum";
-    EXPECT_TRUE(below ? density < 0.2 : density > 0.22);
-  }
 }
 
 }

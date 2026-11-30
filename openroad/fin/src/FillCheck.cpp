@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <fstream>
 #include <limits>
 #include <numeric>
 #include <stdexcept>
@@ -16,10 +15,18 @@
 #include <vector>
 
 #include "FillCommon.h"
-#include "boost/json.hpp"
 
 namespace fin {
 namespace {
+void validateDensityLimits(const double minimum, const double maximum)
+{
+  if (!std::isfinite(minimum) || !std::isfinite(maximum) || minimum < 0
+      || maximum > 1 || minimum > maximum) {
+    throw std::invalid_argument(
+        "Density bounds must satisfy 0 <= min_density <= max_density <= 1.");
+  }
+}
+
 int densityWindowDbu(const double microns, const int dbu)
 {
   const double value = std::round(microns * dbu);
@@ -269,8 +276,7 @@ DensityGridConfig makeDensityGridConfig(odb::dbTech* tech,
         "Resolution is too high for the window size on the manufacturing grid; "
         "tiles must be at least one manufacturing grid unit wide.");
   }
-  const DensityGridConfig config{
-      tile_size * resolution, tile_size, manufacturing_grid};
+  const DensityGridConfig config{tile_size * resolution, tile_size};
   if (config.window_size != requested_dbu) {
     logger->warn(utl::FIN,
                  18,
@@ -350,66 +356,6 @@ std::vector<odb::dbTechLayer*> densityLayers(
   return layers;
 }
 
-boost::json::array boundsInMicrons(const odb::Rect& bounds, const double dbu)
-{
-  return {bounds.xMin() / dbu,
-          bounds.yMin() / dbu,
-          bounds.xMax() / dbu,
-          bounds.yMax() / dbu};
-}
-
-boost::json::object layerDensityReport(
-    const char* name,
-    const FillGrid& grid,
-    const std::vector<double>& densities,
-    const FillDensitySummary& summary,
-    const DiscreteDensityCheckOptions& options,
-    const double dbu)
-{
-  boost::json::array windows;
-  windows.reserve(densities.size());
-  for (size_t i = 0; i < densities.size(); ++i) {
-    windows.push_back(boost::json::object{
-        {"bounds_um", boundsInMicrons(grid.windows()[i].bounds, dbu)},
-        {"density", densities[i]},
-        {"below_minimum", densities[i] < options.min_density},
-        {"above_maximum", densities[i] > options.max_density}});
-  }
-  return {{"name", name},
-          {"window_count", densities.size()},
-          {"min_density", summary.minimum},
-          {"max_density", summary.maximum},
-          {"mean_density", summary.mean},
-          {"below_minimum", summary.below_minimum},
-          {"above_maximum", summary.above_maximum},
-          {"windows", std::move(windows)}};
-}
-std::ofstream openDensityReport(const std::string& filename,
-                                utl::Logger* logger)
-{
-  std::ofstream output;
-  if (!filename.empty()) {
-    output.open(filename);
-    if (!output) {
-      logger->error(utl::FIN, 29, "Cannot open density report '{}'.", filename);
-    }
-  }
-  return output;
-}
-
-void closeDensityReport(std::ofstream& output,
-                        const std::string& filename,
-                        utl::Logger* logger)
-{
-  if (!filename.empty()) {
-    output.close();
-    if (!output) {
-      logger->error(
-          utl::FIN, 30, "Failed to write density report '{}'.", filename);
-    }
-  }
-}
-
 }
 
 void checkDiscreteDensity(odb::dbDatabase* db,
@@ -419,42 +365,25 @@ void checkDiscreteDensity(odb::dbDatabase* db,
   if (options.num_threads < 1) {
     throw std::invalid_argument("Density check thread count must be positive.");
   }
-  if (!std::isfinite(options.min_density) || !std::isfinite(options.max_density)
-      || options.min_density < 0 || options.max_density > 1
-      || options.min_density > options.max_density) {
-    throw std::invalid_argument(
-        "Density bounds must satisfy 0 <= min_density <= max_density <= 1.");
-  }
+  validateDensityLimits(options.min_density, options.max_density);
   if (db->getTech() == nullptr || db->getChip() == nullptr
       || db->getChip()->getBlock() == nullptr) {
     logger->error(
         utl::FIN, 26, "discrete_density_check requires a loaded design.");
   }
   auto* block = db->getChip()->getBlock();
-  const auto area = options.has_area ? options.area : block->getCoreArea();
-  const auto config
-      = makeDensityGridConfig(db->getTech(),
-                              area,
-                              options.window_size,
-                              options.resolution,
-                              "discrete_density_check",
-                              options.has_area ? "check area" : "core",
-                              logger);
+  const auto area = block->getCoreArea();
+  const auto config = makeDensityGridConfig(db->getTech(),
+                                            area,
+                                            options.window_size,
+                                            options.resolution,
+                                            "discrete_density_check",
+                                            "core",
+                                            logger);
   const FillGrid grid(area,
                       odb::Point(config.window_size, config.window_size),
                       odb::Point(config.tile_size, config.tile_size));
   const auto layers = densityLayers(db->getTech(), options.layers, logger);
-  auto output = openDensityReport(options.report, logger);
-  const double dbu = db->getTech()->getDbUnitsPerMicron();
-  boost::json::object report{{"schema_version", 1},
-                             {"area_um", boundsInMicrons(area, dbu)},
-                             {"requested_window_size_um", options.window_size},
-                             {"window_size_um", config.window_size / dbu},
-                             {"tile_size_um", config.tile_size / dbu},
-                             {"resolution", options.resolution},
-                             {"min_density_limit", options.min_density},
-                             {"max_density_limit", options.max_density},
-                             {"layers", boost::json::array{}}};
   for (auto* layer : layers) {
     auto metal = collectLayerMetal(block, layer);
     std::vector<Rectangle> rectangles;
@@ -463,27 +392,20 @@ void checkDiscreteDensity(odb::dbDatabase* db,
         grid.metalAreas(rectangles, options.num_threads));
     const auto summary = summarizeFillDensity(
         densities, options.min_density, options.max_density);
-    logger->info(
-        utl::FIN,
-        28,
-        "Discrete density: layer={}, windows={}, min={:.6f}, max={:.6f}, "
-        "mean={:.6f}, below_minimum={}, above_maximum={}.",
-        layer->getConstName(),
-        densities.size(),
-        summary.minimum,
-        summary.maximum,
-        summary.mean,
-        summary.below_minimum,
-        summary.above_maximum);
-    if (!options.report.empty()) {
-      report.at("layers").as_array().push_back(layerDensityReport(
-          layer->getConstName(), grid, densities, summary, options, dbu));
-    }
+    logger->info(utl::FIN,
+                 28,
+                 "Discrete density: layer={}, min={:.4f}%, max={:.4f}%, "
+                 "range={:.4f} pp, mean={:.4f}%, windows={}, "
+                 "below_minimum={}, above_maximum={}.",
+                 layer->getConstName(),
+                 summary.minimum * 100,
+                 summary.maximum * 100,
+                 (summary.maximum - summary.minimum) * 100,
+                 summary.mean * 100,
+                 densities.size(),
+                 summary.below_minimum,
+                 summary.above_maximum);
   }
-  if (!options.report.empty()) {
-    output << boost::json::serialize(report) << '\n';
-  }
-  closeDensityReport(output, options.report, logger);
 }
 
 namespace {
@@ -635,49 +557,20 @@ ContinuousRowSweep makeContinuousRowSweep(const ContinuousGeometry& geometry,
   return sweep;
 }
 
-void validateDensityLimits(const double minimum, const double maximum)
-{
-  if (!std::isfinite(minimum) || !std::isfinite(maximum) || minimum < 0
-      || maximum > 1 || minimum > maximum) {
-    throw std::invalid_argument(
-        "Density bounds must satisfy 0 <= min_density <= max_density <= 1.");
-  }
-}
 }
 
-ContinuousDensityResult analyzeContinuousDensity(
-    const Polygon90Set& metal,
-    const odb::Rect& area,
-    const int window_size,
-    const double min_density,
-    const double max_density,
-    const std::function<void(const ContinuousDensityViolation&)>& on_violation)
+ContinuousDensityResult analyzeContinuousDensity(const Polygon90Set& metal,
+                                                 const odb::Rect& area,
+                                                 const int window_size)
 {
-  validateDensityLimits(min_density, max_density);
   const auto geometry = makeContinuousGeometry(metal, area, window_size);
   const double window_area = static_cast<double>(window_size) * window_size;
   ContinuousDensityResult result;
   int64_t minimum_area = std::numeric_limits<int64_t>::max();
   int64_t maximum_area = -1;
-  const auto record = [&](const int x, const int y, const int64_t metal_area) {
-    const odb::Rect bounds(x, y, x + window_size, y + window_size);
-    if (metal_area < minimum_area) {
-      minimum_area = metal_area;
-      result.min_window = bounds;
-    }
-    if (metal_area > maximum_area) {
-      maximum_area = metal_area;
-      result.max_window = bounds;
-    }
-    ++result.evaluated_event_windows;
-    const double density = static_cast<double>(metal_area) / window_area;
-    const bool below = density < min_density;
-    const bool above = density > max_density;
-    result.below_minimum += below;
-    result.above_maximum += above;
-    if ((below || above) && on_violation) {
-      on_violation({bounds, density, below});
-    }
+  const auto record = [&](const int64_t metal_area) {
+    minimum_area = std::min(minimum_area, metal_area);
+    maximum_area = std::max(maximum_area, metal_area);
   };
   std::vector<size_t> seen(geometry.rectangles.size(), 0);
   size_t generation = 0;
@@ -688,12 +581,12 @@ ContinuousDensityResult analyzeContinuousDensity(
     }
     const auto indices = continuousRowRectangles(geometry, y, seen, generation);
     auto sweep = makeContinuousRowSweep(geometry, y, indices);
-    record(geometry.min_x, y, sweep.area);
+    record(sweep.area);
     int previous_x = geometry.min_x;
     for (size_t i = 0; i < sweep.events.size();) {
       const int x = sweep.events[i].x;
       sweep.area += sweep.slope * (int64_t{x} - previous_x);
-      record(x, y, sweep.area);
+      record(sweep.area);
       do {
         sweep.slope += sweep.events[i++].slope_delta;
       } while (i < sweep.events.size() && sweep.events[i].x == x);
@@ -705,93 +598,17 @@ ContinuousDensityResult analyzeContinuousDensity(
   return result;
 }
 
-namespace {
-boost::json::object continuousLayerSummary(
-    const char* name,
-    const ContinuousDensityResult& result,
-    const double dbu)
-{
-  return {{"name", name},
-          {"min_density", result.min_density},
-          {"max_density", result.max_density},
-          {"min_window_um", boundsInMicrons(result.min_window, dbu)},
-          {"max_window_um", boundsInMicrons(result.max_window, dbu)},
-          {"evaluated_event_windows", result.evaluated_event_windows},
-          {"below_minimum", result.below_minimum},
-          {"above_maximum", result.above_maximum}};
-}
-
-void checkContinuousLayer(odb::dbBlock* block,
-                          odb::dbTechLayer* layer,
-                          const odb::Rect& area,
-                          const int window_size,
-                          const ContinuousDensityCheckOptions& options,
-                          std::ofstream& output,
-                          const bool first_layer,
-                          utl::Logger* logger)
-{
-  const double dbu = block->getTech()->getDbUnitsPerMicron();
-  bool first_violation = true;
-  std::function<void(const ContinuousDensityViolation&)> emit;
-  if (output.is_open()) {
-    output << (first_layer ? "" : ",") << "{\"violations\":[";
-    emit = [&](const ContinuousDensityViolation& violation) {
-      const boost::json::object entry{
-          {"bounds_um", boundsInMicrons(violation.bounds, dbu)},
-          {"density", violation.density},
-          {"type",
-           violation.below_minimum ? "below_minimum" : "above_maximum"}};
-      output << (first_violation ? "" : ",") << boost::json::serialize(entry);
-      first_violation = false;
-    };
-  }
-  const auto result = analyzeContinuousDensity(collectLayerMetal(block, layer),
-                                               area,
-                                               window_size,
-                                               options.min_density,
-                                               options.max_density,
-                                               emit);
-  logger->info(
-      utl::FIN,
-      34,
-      "Continuous density (ALG3): layer={}, min={:.6f} at "
-      "[{:.12g}, {:.12g}, {:.12g}, {:.12g}] um, max={:.6f} at "
-      "[{:.12g}, {:.12g}, {:.12g}, {:.12g}] um; "
-      "below_minimum={}, above_maximum={}, evaluated_event_windows={}.",
-      layer->getConstName(),
-      result.min_density,
-      result.min_window.xMin() / dbu,
-      result.min_window.yMin() / dbu,
-      result.min_window.xMax() / dbu,
-      result.min_window.yMax() / dbu,
-      result.max_density,
-      result.max_window.xMin() / dbu,
-      result.max_window.yMin() / dbu,
-      result.max_window.xMax() / dbu,
-      result.max_window.yMax() / dbu,
-      result.below_minimum,
-      result.above_maximum,
-      result.evaluated_event_windows);
-  if (output.is_open()) {
-    const std::string summary = boost::json::serialize(
-        continuousLayerSummary(layer->getConstName(), result, dbu));
-    output << "]," << summary.substr(1);
-  }
-}
-}
-
 void checkContinuousDensity(odb::dbDatabase* db,
                             utl::Logger* logger,
                             const ContinuousDensityCheckOptions& options)
 {
-  validateDensityLimits(options.min_density, options.max_density);
   if (db->getTech() == nullptr || db->getChip() == nullptr
       || db->getChip()->getBlock() == nullptr) {
     logger->error(
         utl::FIN, 33, "continuous_density_check requires a loaded design.");
   }
   auto* block = db->getChip()->getBlock();
-  const auto area = options.has_area ? options.area : block->getCoreArea();
+  const auto area = block->getCoreArea();
   if (area.xMin() >= area.xMax() || area.yMin() >= area.yMax()) {
     throw std::invalid_argument(
         "Density check area must have positive width and height.");
@@ -799,39 +616,25 @@ void checkContinuousDensity(odb::dbDatabase* db,
   const int dbu = db->getTech()->getDbUnitsPerMicron();
   const int window_size = densityWindowDbu(options.window_size, dbu);
   checkWindowPositions(area,
-                       {window_size, 1, 1},
+                       {window_size, 1},
                        options.window_size,
                        dbu,
                        "continuous_density_check",
-                       options.has_area ? "check area" : "core",
+                       "core",
                        logger);
   const auto layers = densityLayers(db->getTech(), options.layers, logger);
-  auto output = openDensityReport(options.report, logger);
-  if (output.is_open()) {
-    const boost::json::object header{
-        {"schema_version", 1},
-        {"algorithm", "ALG3"},
-        {"area_um", boundsInMicrons(area, dbu)},
-        {"requested_window_size_um", options.window_size},
-        {"window_size_um", static_cast<double>(window_size) / dbu},
-        {"min_density_limit", options.min_density},
-        {"max_density_limit", options.max_density},
-        {"violation_representation", "representative_edge_event_windows"},
-        {"all_continuous_positions_listed", false}};
-    auto text = boost::json::serialize(header);
-    text.pop_back();
-    output << text << ",\"layers\":[";
-  }
-  bool first_layer = true;
   for (auto* layer : layers) {
-    checkContinuousLayer(
-        block, layer, area, window_size, options, output, first_layer, logger);
-    first_layer = false;
+    const auto result = analyzeContinuousDensity(
+        collectLayerMetal(block, layer), area, window_size);
+    logger->info(utl::FIN,
+                 34,
+                 "Continuous density: layer={}, min={:.4f}%, max={:.4f}%, "
+                 "range={:.4f} pp.",
+                 layer->getConstName(),
+                 result.min_density * 100,
+                 result.max_density * 100,
+                 (result.max_density - result.min_density) * 100);
   }
-  if (output.is_open()) {
-    output << "]}\n";
-  }
-  closeDensityReport(output, options.report, logger);
 }
 
 }

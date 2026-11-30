@@ -45,7 +45,6 @@ cc_library(
         "//openroad/odb/src/db",
         "//openroad/utl",
         "//openroad/web:core",
-        "@boost.json",
         "@boost.lexical_cast",
         "@boost.polygon",
         "@boost.property_tree",
@@ -102,6 +101,7 @@ python_wrap_cc(
 filegroup(
     name = "doc_files",
     srcs = [
+        "Discrete and Continuous.png",
         "README.md",
         "Window and Tile Definitions.png",
         "src/finale.tcl",
@@ -126,6 +126,7 @@ cc_test(
     name = "fill_grid_test",
     srcs = [
         "src/FillCheck.h",
+        "src/FillCommon.h",
         "src/polygon.h",
         "//openroad/fin/test:FillGridTest.cpp",
     ],
@@ -133,7 +134,6 @@ cc_test(
         ":fin",
         "//openroad/odb/src/db",
         "//openroad/utl",
-        "@boost.json",
         "@boost.polygon",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

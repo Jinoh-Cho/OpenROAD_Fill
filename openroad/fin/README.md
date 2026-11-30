@@ -4,12 +4,12 @@ This module inserts floating metal fill shapes to meet metal density
 design rules while obeying DRC constraints. It is driven by a `json`
 configuration file.
 
-## Commands
-
 ```{note}
 - Parameters in square brackets `[-param param]` are optional.
 - Parameters without square brackets `-param2 param2` are required.
 ```
+
+## Fill commands
 
 ### Density Fill
 
@@ -135,23 +135,29 @@ Window density constraints apply to the combined density of multiple tiles
 and may allow fill to concentrate in individual tiles. Use `-min_tile_density`
 and `-max_tile_density` to control this local concentration.
 
+## Density check commands
+
+These commands measure metal density across the core without modifying the
+design. Density is the metal area divided by the window area.
+
+- **Discrete:** Check windows at fixed steps of one tile (`w/r`) in X and Y.
+- **Continuous:** Find the minimum and maximum density over all window positions,
+  including positions between discrete steps.
+
+![Discrete grid-aligned windows and continuous freely positioned windows.](Discrete%20and%20Continuous.png)
+
 ### Discrete density check
 
-Measure window densities in the loaded design without inserting or modifying
-fill. This command uses the same manufacturing-grid adjustment and discrete
-window grid as `lp_fill`. It checks the fixed window positions separated by
-one tile; it does not search for continuous/floating-window density extrema.
+Check the fixed window positions against the specified density limits.
 
 ```tcl
 discrete_density_check
     -window_size size
     -resolution tiles_per_side
     [-layers layer_names]
-    [-area {lx ly ux uy}]
     [-min_density density]
     [-max_density density]
     [-num_threads threads]
-    [-report filename]
 ```
 
 #### Options
@@ -159,70 +165,35 @@ discrete_density_check
 | Switch Name | Description |
 | ----- | ----- |
 | `-window_size` | Required. Side length of the square density window, in microns. |
-| `-resolution` | Required. Positive integer number of tiles along each window side. |
+| `-resolution` | Required. Number of tiles along each window side. |
 | `-layers` | Optional. List of routing layer names. Defaults to all routing layers; duplicate names are checked once. |
-| `-area` | Optional. Check area `{lx ly ux uy}`, in microns. Defaults to the core area. |
 | `-min_density` | Optional. Minimum window density from `0` to `1`; default `0.20`. |
 | `-max_density` | Optional. Maximum window density from `0` to `1`, at least the minimum; default `0.70`. |
-| `-num_threads` | Optional. Positive number of threads for tile metal-area calculation; default `1`. |
-| `-report` | Optional. JSON report filename, including each window's bounds, density, and violation flags. |
+| `-num_threads` | Optional. Number of threads for density calculation; default `1`. |
 
-Logs report the minimum, maximum, and mean window density and the numbers
-of windows below and above the limits for each selected layer. Violations
-are reported without terminating the command. Invalid options, unknown or
-non-routing layers, and report-writing failures produce errors. At least two
-window positions must fit along each axis, as required by `lp_fill`.
-
-The geometry calculation unions routed metal, via enclosures, instance pin/OBS
-geometry, block pins, and existing fills using the same collection as `lp_fill`.
-Fill obstructions are excluded. No fill rules file or LP solver is needed.
-The JSON report records the check area and window bounds in microns, the
-requested and effective window sizes, tile size, density limits, and per-layer
-summaries and window results.
+Logs show each layer's minimum, maximum, mean, range (`max - min`),
+window count, and violation counts. Density is shown as a percentage and range
+in percentage points (`pp`).
 
 ### Continuous density check
 
-Find the exact minimum and maximum area density over freely positioned square
-windows using ALG3. Window-sized spatial buckets restrict each horizontal
-edge-event sweep; the relevant vertical edge-event positions are also evaluated.
-This command uses the same unioned metal geometry as `discrete_density_check`
-and does not modify the design.
+Report the minimum and maximum density over all window positions.
 
 ```tcl
 continuous_density_check
     -window_size size
     [-layers layer_names]
-    [-area {lx ly ux uy}]
-    [-min_density density]
-    [-max_density density]
-    [-report filename]
 ```
 
 #### Options
 
 | Switch Name | Description |
 | ----- | ----- |
-| `-window_size` | Required. Square window side length in microns, rounded to DBU. No resolution or tile-size adjustment is applied. |
+| `-window_size` | Required. Square window side length in microns. |
 | `-layers` | Optional. Routing layer names; defaults to all routing layers. |
-| `-area` | Optional. Check area `{lx ly ux uy}`, in microns; defaults to the core. The window must have room to move along both axes. |
-| `-min_density` | Optional. Minimum density from `0` to `1`; default `0.20`. |
-| `-max_density` | Optional. Maximum density from `0` to `1`, at least the minimum; default `0.70`. |
-| `-report` | Optional. JSON filename for extrema, their window bounds, and representative violating windows. |
 
-ALG3 is the only algorithm; no algorithm, profile, direction, resolution, or
-step options are needed. Both axes are considered when finding extrema.
-Logs show each layer's minimum and maximum density and corresponding window
-bounds in microns. Violations are reported without terminating the command;
-invalid inputs or report-writing failures produce errors.
-
-With `-report`, violating windows evaluated at feature-edge events are streamed
-to JSON as `violations`, each with `bounds_um`, `density`, and a `type` of
-`below_minimum` or `above_maximum`. These are representative witness windows,
-not an exhaustive enumeration of infinitely many continuous positions or
-merged DRC regions. `below_minimum`, `above_maximum`, and
-`evaluated_event_windows` count the evaluated event windows. The global
-extrema are exact regardless of whether a report is requested. Violation
-output can be large; it is streamed rather than accumulated in memory.
+Logs show each layer's minimum and maximum density as percentages and their
+range (`max - min`) in percentage points (`pp`).
 
 ## Example JSON
 
@@ -263,14 +234,17 @@ The width/height lists are effectively parallel arrays of shapes to try in left 
 
 The layer grouping is for convenience. For example in some technologies many layers have similar rules so it is convenient to have a Mx, Cx group.
 
-This all started out in klayout so there are some obsolete fields that the parser accepts but ignores (e.g., space_to_outline).
+The configuration format originated in KLayout; `stagger` and `stagger_offset`
+are OpenROAD extensions. Legacy fields such as `space_to_outline` are accepted
+by the parser but ignored.
 
 **Staggered non-OPC fill**
 
 The optional `stagger` setting is the string `"ON"` or `"OFF"`, with `"OFF"`
-as the default. `"ON"` requires `stagger_offset` to be an array of two finite
-signed distances **in microns**, not fractions of the fill pitch. At most one
-component may be nonzero: use `[x, 0]` for X stagger or `[0, y]` for Y stagger.
+as the default. Specify `stagger_offset` as two finite, nonnegative distances
+**in microns**, not fractions of the fill pitch. Use only positive offsets on
+the active axis and zero on the other: `[x, 0]` for X stagger or `[0, y]` for
+Y stagger, where `x > 0` and `y > 0`. `"ON"` requires `stagger_offset`.
 Specifying nonzero offsets on both axes is an error, including when stagger is
 OFF. For example:
 
@@ -286,18 +260,24 @@ OFF. For example:
 }
 ```
 
-X displaces odd rows horizontally; Y displaces odd columns vertically. For
-logical row `r` and column `c`, shape width `w`, height `h`, and fill spacings
-`sx` and `sy`, the lower-left coordinate is:
+For zero-based row `r` and column `c`, shape width `w`, height `h`, and fill
+spacings `sx` and `sy`, the lower-left coordinates are defined below.
 
-- `x = origin_x + c * (w + sx) + (r mod 2) * X_OFFSET`
-- `y = origin_y + r * (h + sy) + (c mod 2) * Y_OFFSET`
+**X stagger** (`stagger_offset: [x_offset, 0]`)
 
-The staggered option for `opc` section is not currently supported.
+Shift odd rows horizontally by `x_offset`; even rows remain unshifted.
 
-This configuration format originated in KLayout (except for `stagger` and
-`stagger_offset`, which were newly added). Some legacy fields are accepted by
-the parser but ignored (e.g., `space_to_outline`).
+- `x = origin_x + c * (w + sx) + (r mod 2) * x_offset`
+- `y = origin_y + r * (h + sy)`
+
+**Y stagger** (`stagger_offset: [0, y_offset]`)
+
+Shift odd columns vertically by `y_offset`; even columns remain unshifted.
+
+- `x = origin_x + c * (w + sx)`
+- `y = origin_y + r * (h + sy) + (c mod 2) * y_offset`
+
+The staggered option for the `opc` section is not currently supported.
 
 ## Regression tests
 

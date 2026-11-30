@@ -138,7 +138,7 @@ Polygon90Set collectNonFillShapes(dbBlock* block,
     }
   }
 
-  dbInstShapeItr insts( false);
+  dbInstShapeItr insts(false);
   for (auto inst : block->getInsts()) {
     for (insts.begin(inst, dbInstShapeItr::ALL); insts.next(shape);) {
       insertShape(shape, non_fill, layer);
@@ -331,6 +331,10 @@ void readStagger(const pt::ptree& tree, const int dbu, FillShapesConfig& config)
           "stagger_offset must contain two numeric distances.");
     }
     const double offset_um = value.get_value<double>();
+    if (offset_um < 0) {
+      throw std::invalid_argument(
+          "stagger_offset must contain nonnegative distances.");
+    }
     nonzero[index] = offset_um != 0.0;
     const double distance = std::round(offset_um * dbu);
     if (!std::isfinite(distance) || distance < std::numeric_limits<int>::min()
