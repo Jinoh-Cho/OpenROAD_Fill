@@ -41,6 +41,11 @@ total amount of inserted fill (Min-Fill) [1, 2].
 Based on the LP solution, fill rectangles are placed to achieve the
 target window densities using the same JSON rule format as `density_fill`.
 
+The command evaluates discrete window densities before and after fill insertion
+using the same window grid as [`discrete_density_check`](#discrete-density-check). For each layer, it
+logs the minimum, maximum, mean, range (`max - min`), and violation counts
+before and after fill, showing how the density metrics change.
+
 The LP-based fill implementation was developed with reference to [\[1\]](https://vlsicad.ucsd.edu/Publications/Journals/j40.pdf) and [\[2\]](https://www.cs.virginia.edu/~robins/papers/dac2000_camera.pdf),
 particularly their LP formulations and layout density control objectives.
 
@@ -228,7 +233,7 @@ The schema for the `json` is:
 }
 ```
 
-The opc section is optional depending on your process.
+The opc section is optional depending on your process. The staggered option for the `opc` section is not currently supported.
 
 The width/height lists are effectively parallel arrays of shapes to try in left to right order (generally larger to smaller).
 
@@ -245,8 +250,11 @@ as the default. Specify `stagger_offset` as two finite, nonnegative distances
 **in microns**. Use only positive offsets on
 the active axis and zero on the other: `[x, 0]` for X stagger or `[0, y]` for
 Y stagger, where `x > 0` and `y > 0`. `"ON"` requires `stagger_offset`.
-Specifying nonzero offsets on both axes is an error, including when stagger is
-OFF. For example:
+Nonzero offsets on both axes are rejected even when `stagger` is `"OFF"`.
+Staggering is supported only in the `non-opc` section; it is not supported
+in the `opc` section.
+
+For example, to enable X stagger:
 
 ```json
 "non-opc": {
@@ -277,7 +285,6 @@ Shift odd columns vertically by `y_offset`; even columns remain unshifted.
 - `x = origin_x + c * (w + sx)`
 - `y = origin_y + r * (h + sy) + (c mod 2) * y_offset`
 
-The staggered option for the `opc` section is not currently supported.
 
 ## Regression tests
 
